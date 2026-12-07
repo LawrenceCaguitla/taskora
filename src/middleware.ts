@@ -13,6 +13,15 @@ const PROTECTED_PREFIXES = [
 const AUTH_ROUTES = ["/login", "/register", "/forgot-password"];
 
 export async function middleware(request: NextRequest) {
+  const { pathname, search, searchParams } = request.nextUrl;
+
+  // Forward Supabase OAuth/email codes landed on root URL straight to /auth/callback.
+  if (pathname === "/" && searchParams.has("code")) {
+    const callbackUrl = request.nextUrl.clone();
+    callbackUrl.pathname = "/auth/callback";
+    return NextResponse.redirect(callbackUrl);
+  }
+
   const config = getSupabaseConfig();
   if (!config) {
     return NextResponse.next({ request });
@@ -43,7 +52,6 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { pathname, search } = request.nextUrl;
   const isProtected = PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
@@ -71,6 +79,7 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
+    "/",
     "/dashboard/:path*",
     "/tasks/:path*",
     "/groups/:path*",

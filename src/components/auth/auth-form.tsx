@@ -2,7 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { loginAction, registerAction } from "@/app/(auth)/actions";
+import { Mail } from "lucide-react";
+import {
+  loginAction,
+  registerAction,
+  resendSignupEmailAction,
+} from "@/app/(auth)/actions";
+import { GoogleAuthButton } from "@/components/auth/google-auth-button";
 import { Spinner } from "@/components/loading/spinner";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,12 +22,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Separator } from "@/components/ui/separator";
 import type { ActionState } from "@/lib/types";
 
 interface AuthFormProps {
   mode: "login" | "register";
   nextPath?: string;
   notice?: string;
+  errorNotice?: string;
   disabled?: boolean;
 }
 
@@ -31,6 +39,7 @@ export function AuthForm({
   mode,
   nextPath,
   notice,
+  errorNotice,
   disabled = false,
 }: AuthFormProps) {
   const action = mode === "login" ? loginAction : registerAction;
@@ -38,6 +47,10 @@ export function AuthForm({
     action,
     INITIAL_STATE
   );
+  const [oauthError, setOauthError] = React.useState<string>("");
+  const [emailValue, setEmailValue] = React.useState<string>("");
+  const [resendState, setResendState] = React.useState<ActionState>({});
+  const [resending, startResend] = React.useTransition();
 
   const isLogin = mode === "login";
   const alternateHref = nextPath
@@ -45,6 +58,23 @@ export function AuthForm({
     : isLogin
       ? "/register"
       : "/login";
+
+  const activeError = state.error || oauthError || errorNotice;
+  const activeSuccess = state.success || resendState.success;
+  const showResendVerification =
+    Boolean(
+      (state.error && state.error.toLowerCase().includes("not verified")) ||
+        (state.success &&
+          state.success.toLowerCase().includes("verification link"))
+    ) && emailValue.trim().length > 0;
+
+  function handleResend() {
+    setResendState({});
+    startResend(async () => {
+      const res = await resendSignupEmailAction(emailValue);
+      setResendState(res);
+    });
+  }
 
   return (
     <Card>
@@ -58,36 +88,88 @@ export function AuthForm({
             : "Get started with Taskora to organize personal and group to-dos."}
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        {notice && !activeError && (
+          <div
+            role="status"
+            className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+          >
+            {notice}
+          </div>
+        )}
+
+        {activeError && (
+          <div
+            role="alert"
+            className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive"
+          >
+            <p>{activeError}</p>
+            {showResendVerification && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={resending}
+                onClick={handleResend}
+                className="border-destructive/30 bg-card text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                {resending ? (
+                  <Spinner size="xs" />
+                ) : (
+                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {resending ? "Sending..." : "Resend verification email"}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {resendState.error && (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive"
+          >
+            {resendState.error}
+          </div>
+        )}
+
+        {activeSuccess && (
+          <div
+            role="status"
+            className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+          >
+            <p>{activeSuccess}</p>
+            {showResendVerification && !resendState.success && (
+              <button
+                type="button"
+                disabled={resending}
+                onClick={handleResend}
+                className="inline-flex items-center gap-1.5 text-xs font-medium underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+              >
+                {resending ? "Resending..." : "Didn't receive it? Resend email"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Google OAuth */}
+        <GoogleAuthButton
+          nextPath={nextPath}
+          disabled={disabled || pending}
+          onError={(msg) => setOauthError(msg)}
+        />
+
+        <div className="relative flex items-center py-1">
+          <Separator className="flex-1" />
+          <span className="px-3 text-xs uppercase tracking-wider text-muted-foreground">
+            or continue with email
+          </span>
+          <Separator className="flex-1" />
+        </div>
+
+        {/* Email + Password Form */}
         <form action={formAction} className="space-y-4">
           {nextPath && <input type="hidden" name="next" value={nextPath} />}
-
-          {notice && !state.error && (
-            <div
-              role="status"
-              className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
-            >
-              {notice}
-            </div>
-          )}
-
-          {state.error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive"
-            >
-              {state.error}
-            </div>
-          )}
-
-          {state.success && (
-            <div
-              role="status"
-              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
-            >
-              {state.success}
-            </div>
-          )}
 
           {!isLogin && (
             <div className="space-y-2">
@@ -112,6 +194,8 @@ export function AuthForm({
               type="email"
               autoComplete="email"
               placeholder="you@example.com"
+              value={emailValue}
+              onChange={(e) => setEmailValue(e.target.value)}
               required
               disabled={disabled || pending}
             />
@@ -159,7 +243,7 @@ export function AuthForm({
 
               <label
                 htmlFor="accept-terms"
-                className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground cursor-pointer"
+                className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground"
               >
                 <input
                   id="accept-terms"

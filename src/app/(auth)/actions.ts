@@ -24,6 +24,23 @@ async function getRequestOrigin() {
   return host ? `${proto}://${host}` : "http://localhost:3000";
 }
 
+function formatAuthError(rawMessage: string): string {
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes("invalid login credentials")) {
+    return "Incorrect email or password. Please check your credentials and try again.";
+  }
+  if (lower.includes("email not confirmed")) {
+    return "Your email is not verified yet. Please open the verification link in your inbox or resend it below.";
+  }
+  if (lower.includes("user already registered")) {
+    return "An account with this email already exists. Try signing in instead.";
+  }
+  if (lower.includes("rate limit")) {
+    return "Too many attempts right now. Please wait a minute and try again.";
+  }
+  return rawMessage;
+}
+
 export async function loginAction(
   _prevState: ActionState,
   formData: FormData
@@ -49,7 +66,7 @@ export async function loginAction(
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: formatAuthError(error.message) };
   }
 
   let defaultView = "/dashboard";
@@ -110,7 +127,7 @@ export async function registerAction(
     email,
     password,
     options: {
-      emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
+      emailRedirectTo: `${origin}/auth/callback`,
       data: {
         full_name: fullName,
         terms_accepted: "true",
@@ -119,7 +136,19 @@ export async function registerAction(
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: formatAuthError(error.message) };
+  }
+
+  // Supabase returns empty identities when email already exists and confirmation is enabled.
+  if (
+    data.user &&
+    Array.isArray(data.user.identities) &&
+    data.user.identities.length === 0
+  ) {
+    return {
+      error:
+        "An account with this email already exists. Please sign in or reset your password.",
+    };
   }
 
   if (data.session) {
@@ -130,7 +159,38 @@ export async function registerAction(
 
   return {
     success:
-      "Account created! Check your email inbox for the verification link, then sign in.",
+      "Account created! Check your email inbox for the verification link to activate your account.",
+  };
+}
+
+export async function resendSignupEmailAction(
+  rawEmail: string
+): Promise<ActionState> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase is not configured yet." };
+  }
+
+  const email = rawEmail.trim().toLowerCase();
+  if (!email) {
+    return { error: "Enter your email address first to resend verification." };
+  }
+
+  const origin = await getRequestOrigin();
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email,
+    options: {
+      emailRedirectTo: `${origin}/auth/callback`,
+    },
+  });
+
+  if (error) {
+    return { error: formatAuthError(error.message) };
+  }
+
+  return {
+    success: `Verification email resent to ${email}. Check your inbox and spam folder.`,
   };
 }
 
@@ -211,7 +271,7 @@ export async function resendVerificationAction(): Promise<ActionState> {
     type: "signup",
     email: user.email,
     options: {
-      emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
+      emailRedirectTo: `${origin}/auth/callback`,
     },
   });
 
