@@ -2,12 +2,14 @@
 
 import * as React from "react";
 import {
+  AlertCircle,
   Calendar,
   Check,
   CheckCircle2,
   CheckSquare,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   User as UserIcon,
@@ -16,14 +18,16 @@ import {
 import {
   createTaskAction,
   deleteTaskAction,
-  toggleTaskStatusAction,
   updateTaskAction,
 } from "@/app/(dashboard)/tasks/actions";
+import { Spinner } from "@/components/loading/spinner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useDelayedLoading } from "@/hooks/use-delayed-loading";
+import { useOptimisticTasks } from "@/hooks/use-optimistic-tasks";
 import type {
   ActionState,
   GroupMemberWithProfile,
@@ -85,7 +89,7 @@ interface TaskWorkspaceProps {
 const INITIAL_ACTION: ActionState = {};
 
 export function TaskWorkspace({
-  tasks,
+  tasks: serverTasks,
   groupId,
   currentUserId,
   members = [],
@@ -95,9 +99,28 @@ export function TaskWorkspace({
   const [filter, setFilter] = React.useState<FilterKey>("all");
   const [search, setSearch] = React.useState(initialSearch);
   const [editingId, setEditingId] = React.useState<string | null>(null);
-  const [rowError, setRowError] = React.useState<string | null>(null);
-  const [pendingTaskId, setPendingTaskId] = React.useState<string | null>(null);
-  const [isMutating, startTransition] = React.useTransition();
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [deletingIds, setDeletingIds] = React.useState<Set<string>>(
+    () => new Set()
+  );
+  const deletingRef = React.useRef<Set<string>>(new Set());
+
+  const {
+    tasks,
+    inFlightIds,
+    isTaskInFlight,
+    toggleTask,
+    lastError,
+    retryLastError,
+    clearError,
+  } = useOptimisticTasks({
+    tasks: serverTasks,
+    groupId,
+    currentUserId,
+  });
+
+  // Only show subtle "Syncing..." badge in header if background updates take > 300ms.
+  const showSyncingHint = useDelayedLoading(inFlightIds.size > 0, 300);
 
   const createFormRef = React.useRef<HTMLFormElement>(null);
   const [createState, createAction, isCreating] = React.useActionState(
@@ -160,30 +183,30 @@ export function TaskWorkspace({
     });
   }, [tasks, filter, search, today]);
 
-  function handleToggle(task: TaskItem) {
-    setRowError(null);
-    setPendingTaskId(task.id);
-    const nextStatus: TaskStatus = task.status === "done" ? "todo" : "done";
-    startTransition(async () => {
-      const res = await toggleTaskStatusAction(task.id, nextStatus, groupId);
-      if (res.error) setRowError(res.error);
-      setPendingTaskId(null);
-    });
-  }
+  async function handleDelete(task: TaskItem) {
+    if (deletingRef.current.has(task.id) || isTaskInFlight(task.id)) return;
+    setDeleteError(null);
+    deletingRef.current.add(task.id);
+    setDeletingIds(new Set(deletingRef.current));
 
-  function handleDelete(task: TaskItem) {
-    setRowError(null);
-    setPendingTaskId(task.id);
-    startTransition(async () => {
+    try {
       const res = await deleteTaskAction(task.id, groupId);
-      if (res.error) setRowError(res.error);
-      setPendingTaskId(null);
-    });
+      if (res?.error) {
+        setDeleteError(`Could not delete "${task.title}": ${res.error}`);
+      }
+    } catch {
+      setDeleteError(
+        `Could not delete "${task.title}". Check your connection and try again.`
+      );
+    } finally {
+      deletingRef.current.delete(task.id);
+      setDeletingIds(new Set(deletingRef.current));
+    }
   }
 
   return (
     <div className="space-y-6">
-      {/* Progress Overview Bar */}
+      {/* Progress Overview Bar (updates immediately with optimistic toggles) */}
       {totalCount > 0 && (
         <Card>
           <CardContent className="p-4">
@@ -296,8 +319,17 @@ export function TaskWorkspace({
                 className="w-full sm:w-auto"
                 disabled={isCreating}
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                {isCreating ? "Adding..." : "Add Task"}
+                {isCreating ? (
+                  <>
+                    <Spinner size="sm" />
+                    Adding...
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    Add Task
+                  </>
+                )}
               </Button>
             </div>
 
@@ -348,19 +380,84 @@ export function TaskWorkspace({
         </CardContent>
       </Card>
 
-      {rowError && (
+      {/* Optimistic Update Rollback & Retry Error Banner */}
+      {lastError && (
         <div
           role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-sm text-destructive"
+          className="flex flex-col justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive sm:flex-row sm:items-center"
         >
-          {rowError}
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="font-medium">
+                Could not update &ldquo;{lastError.taskTitle}&rdquo; — previous
+                state restored.
+              </p>
+              <p className="mt-0.5 text-xs text-destructive/90">
+                {lastError.message}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={retryLastError}
+              className="border-destructive/30 bg-card text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Retry
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={clearError}
+              aria-label="Dismiss error"
+              className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {deleteError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <span>{deleteError}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setDeleteError(null)}
+            aria-label="Dismiss delete error"
+            className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </Button>
         </div>
       )}
 
       {/* Task List */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
-          <CardTitle className="text-base">{heading}</CardTitle>
+          <div className="flex items-center gap-2.5">
+            <CardTitle className="text-base">{heading}</CardTitle>
+            {showSyncingHint && (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+              >
+                <Spinner size="xs" />
+                Saving...
+              </span>
+            )}
+          </div>
           <Badge variant="secondary">
             {filteredTasks.length}{" "}
             {filteredTasks.length === 1 ? "task" : "tasks"}
@@ -390,7 +487,8 @@ export function TaskWorkspace({
                 const isDone = task.status === "done";
                 const isOverdue =
                   !isDone && task.due_date !== null && task.due_date < today;
-                const isRowBusy = isMutating && pendingTaskId === task.id;
+                const isTogglePending = isTaskInFlight(task.id);
+                const isDeleting = deletingIds.has(task.id);
                 const assigneeName = task.assigned_to
                   ? memberNameById.get(task.assigned_to)
                   : null;
@@ -421,6 +519,7 @@ export function TaskWorkspace({
                               required
                               maxLength={200}
                               aria-label="Edit task title"
+                              disabled={isEditing}
                             />
                           </div>
                           <div className="sm:col-span-2">
@@ -428,6 +527,7 @@ export function TaskWorkspace({
                               name="status"
                               defaultValue={task.status}
                               aria-label="Edit status"
+                              disabled={isEditing}
                               className="flex h-10 w-full rounded-lg border border-input bg-card px-2.5 text-xs"
                             >
                               <option value="todo">To Do</option>
@@ -440,6 +540,7 @@ export function TaskWorkspace({
                               name="priority"
                               defaultValue={task.priority}
                               aria-label="Edit priority"
+                              disabled={isEditing}
                               className="flex h-10 w-full rounded-lg border border-input bg-card px-2.5 text-xs"
                             >
                               <option value="low">Low</option>
@@ -453,6 +554,7 @@ export function TaskWorkspace({
                               type="date"
                               defaultValue={task.due_date ?? ""}
                               aria-label="Edit due date"
+                              disabled={isEditing}
                             />
                           </div>
                         </div>
@@ -463,6 +565,7 @@ export function TaskWorkspace({
                               name="assignedTo"
                               defaultValue={task.assigned_to ?? ""}
                               aria-label="Edit assignee"
+                              disabled={isEditing}
                               className="flex h-9 rounded-lg border border-input bg-card px-2.5 text-xs"
                             >
                               <option value="">Unassigned</option>
@@ -486,6 +589,7 @@ export function TaskWorkspace({
                               type="button"
                               variant="ghost"
                               size="sm"
+                              disabled={isEditing}
                               onClick={() => setEditingId(null)}
                             >
                               <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -496,7 +600,14 @@ export function TaskWorkspace({
                               size="sm"
                               disabled={isEditing}
                             >
-                              {isEditing ? "Saving..." : "Save"}
+                              {isEditing ? (
+                                <>
+                                  <Spinner size="xs" />
+                                  Saving...
+                                </>
+                              ) : (
+                                "Save"
+                              )}
                             </Button>
                           </div>
                         </div>
@@ -518,14 +629,17 @@ export function TaskWorkspace({
                     key={task.id}
                     className={cn(
                       "flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between",
-                      isRowBusy && "opacity-60"
+                      isDeleting && "opacity-50"
                     )}
                   >
                     <div className="flex items-start gap-3">
                       <button
                         type="button"
-                        onClick={() => handleToggle(task)}
-                        disabled={isRowBusy}
+                        role="checkbox"
+                        aria-checked={isDone}
+                        aria-busy={isTogglePending}
+                        onClick={() => void toggleTask(task)}
+                        disabled={isDeleting}
                         aria-label={
                           isDone
                             ? `Mark "${task.title}" incomplete`
@@ -546,7 +660,7 @@ export function TaskWorkspace({
                       <div className="min-w-0 space-y-1.5">
                         <p
                           className={cn(
-                            "text-sm font-medium leading-snug text-foreground",
+                            "text-sm font-medium leading-snug text-foreground transition-colors",
                             isDone && "text-muted-foreground line-through"
                           )}
                         >
@@ -591,7 +705,7 @@ export function TaskWorkspace({
                             </span>
                           )}
                           {isDone && (completedByName || completedWhen) && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 border border-emerald-200">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
                               <CheckCircle2
                                 className="h-3 w-3"
                                 aria-hidden="true"
@@ -611,7 +725,7 @@ export function TaskWorkspace({
                         variant="ghost"
                         size="icon"
                         onClick={() => setEditingId(task.id)}
-                        disabled={isRowBusy}
+                        disabled={isDeleting || isTogglePending}
                         aria-label={`Edit "${task.title}"`}
                       >
                         <Pencil className="h-4 w-4" aria-hidden="true" />
@@ -620,12 +734,16 @@ export function TaskWorkspace({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={() => handleDelete(task)}
-                        disabled={isRowBusy}
+                        onClick={() => void handleDelete(task)}
+                        disabled={isDeleting || isTogglePending}
                         aria-label={`Delete "${task.title}"`}
                         className="text-muted-foreground hover:text-destructive"
                       >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        {isDeleting ? (
+                          <Spinner size="sm" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        )}
                       </Button>
                     </div>
                   </li>

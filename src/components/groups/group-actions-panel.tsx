@@ -6,6 +6,7 @@ import {
   createGroupAction,
   joinGroupAction,
 } from "@/app/(dashboard)/groups/actions";
+import { Spinner } from "@/components/loading/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -74,7 +75,11 @@ export function GroupActionsPanel({
               </p>
             )}
             <Button type="submit" size="sm" disabled={creating}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              {creating ? (
+                <Spinner size="sm" />
+              ) : (
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              )}
               {creating ? "Creating..." : "Create Group"}
             </Button>
           </form>
@@ -119,7 +124,11 @@ export function GroupActionsPanel({
               size="sm"
               disabled={joining}
             >
-              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              {joining ? (
+                <Spinner size="sm" />
+              ) : (
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+              )}
               {joining ? "Joining..." : "Join Group"}
             </Button>
           </form>

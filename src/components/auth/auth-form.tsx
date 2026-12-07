@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { loginAction, registerAction } from "@/app/(auth)/actions";
+import { Spinner } from "@/components/loading/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -137,6 +138,7 @@ export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
             className="w-full"
             disabled={disabled || pending}
           >
+            {pending && <Spinner size="sm" />}
             {pending
               ? isLogin
                 ? "Signing in..."

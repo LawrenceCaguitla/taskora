@@ -5,6 +5,7 @@ import { GroupRealtimeSync } from "@/components/groups/group-realtime-sync";
 import { InviteLinkCard } from "@/components/groups/invite-link-card";
 import { PageHeader } from "@/components/layout/page-header";
 import { SetupBanner } from "@/components/layout/setup-banner";
+import { LoadErrorState } from "@/components/loading/load-error-state";
 import { TaskWorkspace } from "@/components/tasks/task-workspace";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -68,26 +69,51 @@ export default async function GroupDetailsPage({
     notFound();
   }
 
-  const [{ data: group }, { data: rawMembers }, { data: tasks }] =
-    await Promise.all([
-      auth.supabase
-        .from("groups")
-        .select("*")
-        .eq("id", id)
-        .maybeSingle<GroupRecord>(),
-      auth.supabase
-        .from("group_members")
-        .select("group_id, user_id, role, joined_at")
-        .eq("group_id", id)
-        .order("joined_at", { ascending: true })
-        .returns<RawMember[]>(),
-      auth.supabase
-        .from("tasks")
-        .select("*")
-        .eq("group_id", id)
-        .order("created_at", { ascending: false })
-        .returns<TaskItem[]>(),
-    ]);
+  const [
+    { data: group, error: groupError },
+    { data: rawMembers, error: membersError },
+    { data: tasks, error: tasksError },
+  ] = await Promise.all([
+    auth.supabase
+      .from("groups")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle<GroupRecord>(),
+    auth.supabase
+      .from("group_members")
+      .select("group_id, user_id, role, joined_at")
+      .eq("group_id", id)
+      .order("joined_at", { ascending: true })
+      .returns<RawMember[]>(),
+    auth.supabase
+      .from("tasks")
+      .select("*")
+      .eq("group_id", id)
+      .order("created_at", { ascending: false })
+      .returns<TaskItem[]>(),
+  ]);
+
+  if (groupError || membersError || tasksError) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Group Details"
+          backHref="/groups"
+          backLabel="Back to Groups"
+          description="Shared workspace for collaborative tasks and group members."
+        />
+        <LoadErrorState
+          title="Could not load group details"
+          description={
+            groupError?.message ||
+            membersError?.message ||
+            tasksError?.message ||
+            "Please try again."
+          }
+        />
+      </div>
+    );
+  }
 
   if (!group) {
     notFound();

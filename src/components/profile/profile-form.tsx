@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { updateProfileAction } from "@/app/(dashboard)/profile/actions";
+import { Spinner } from "@/components/loading/spinner";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -80,6 +81,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
 
           <div className="flex justify-end pt-2">
             <Button type="submit" size="sm" disabled={pending}>
+              {pending && <Spinner size="sm" />}
               {pending ? "Saving..." : "Save Changes"}
             </Button>
           </div>

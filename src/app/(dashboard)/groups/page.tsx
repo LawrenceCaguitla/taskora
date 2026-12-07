@@ -4,6 +4,7 @@ import { ArrowRight, FolderKanban, Users } from "lucide-react";
 import { GroupActionsPanel } from "@/components/groups/group-actions-panel";
 import { PageHeader } from "@/components/layout/page-header";
 import { SetupBanner } from "@/components/layout/setup-banner";
+import { LoadErrorState } from "@/components/loading/load-error-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,23 +52,46 @@ export default async function GroupsPage({
     );
   }
 
-  const [{ data: groupsData }, { data: memberRows }, { data: taskRows }] =
-    await Promise.all([
-      auth.supabase
-        .from("groups")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .returns<GroupRecord[]>(),
-      auth.supabase
-        .from("group_members")
-        .select("group_id, role")
-        .returns<MembershipRow[]>(),
-      auth.supabase
-        .from("tasks")
-        .select("group_id, status")
-        .not("group_id", "is", null)
-        .returns<TaskCountRow[]>(),
-    ]);
+  const [
+    { data: groupsData, error: groupsError },
+    { data: memberRows, error: membersError },
+    { data: taskRows, error: tasksError },
+  ] = await Promise.all([
+    auth.supabase
+      .from("groups")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .returns<GroupRecord[]>(),
+    auth.supabase
+      .from("group_members")
+      .select("group_id, role")
+      .returns<MembershipRow[]>(),
+    auth.supabase
+      .from("tasks")
+      .select("group_id, status")
+      .not("group_id", "is", null)
+      .returns<TaskCountRow[]>(),
+  ]);
+
+  if (groupsError || membersError || tasksError) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Groups"
+          description="Collaborate with teammates, friends, or study partners in shared task workspaces."
+        />
+        <LoadErrorState
+          title="Could not load your groups"
+          description={
+            groupsError?.message ||
+            membersError?.message ||
+            tasksError?.message ||
+            "Please try again."
+          }
+        />
+      </div>
+    );
+  }
 
   const groups = groupsData ?? [];
   const memberships = memberRows ?? [];

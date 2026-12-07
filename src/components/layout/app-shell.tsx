@@ -17,6 +17,7 @@ import {
 import { signOutAction } from "@/app/(auth)/actions";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { NotificationBell } from "@/components/layout/notification-bell";
+import { Spinner } from "@/components/loading/spinner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,13 @@ function SidebarContent({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
+  const [signingOut, startSignOut] = React.useTransition();
+
+  function handleSignOut() {
+    startSignOut(async () => {
+      await signOutAction();
+    });
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -102,15 +110,19 @@ function SidebarContent({
           <span>Landing Page</span>
         </Link>
         {user.signedIn ? (
-          <form action={signOutAction}>
-            <button
-              type="submit"
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={handleSignOut}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+          >
+            {signingOut ? (
+              <Spinner size="xs" />
+            ) : (
               <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Sign out</span>
-            </button>
-          </form>
+            )}
+            <span>{signingOut ? "Signing out..." : "Sign out"}</span>
+          </button>
         ) : (
           <Link
             href="/login"

@@ -7,6 +7,7 @@ import {
   updatePasswordAction,
   updatePreferencesAction,
 } from "@/app/(dashboard)/settings/actions";
+import { Spinner } from "@/components/loading/spinner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +40,8 @@ export function SettingsForms({ defaultView }: { defaultView: DefaultView }) {
     },
     INITIAL_STATE
   );
+
+  const [signingOut, startSignOut] = React.useTransition();
 
   return (
     <div className="space-y-6">
@@ -85,6 +88,7 @@ export function SettingsForms({ defaultView }: { defaultView: DefaultView }) {
 
             <div className="flex justify-end">
               <Button type="submit" size="sm" disabled={prefPending}>
+                {prefPending && <Spinner size="sm" />}
                 {prefPending ? "Saving..." : "Save Preference"}
               </Button>
             </div>
@@ -158,6 +162,7 @@ export function SettingsForms({ defaultView }: { defaultView: DefaultView }) {
 
             <div className="flex justify-end">
               <Button type="submit" size="sm" disabled={pwPending}>
+                {pwPending && <Spinner size="sm" />}
                 {pwPending ? "Updating..." : "Update Password"}
               </Button>
             </div>
@@ -172,12 +177,24 @@ export function SettingsForms({ defaultView }: { defaultView: DefaultView }) {
                 End your current Taskora session on this device.
               </p>
             </div>
-            <form action={signOutAction}>
-              <Button type="submit" variant="outline" size="sm">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={signingOut}
+              onClick={() =>
+                startSignOut(async () => {
+                  await signOutAction();
+                })
+              }
+            >
+              {signingOut ? (
+                <Spinner size="sm" />
+              ) : (
                 <LogOut className="h-4 w-4" aria-hidden="true" />
-                Sign out
-              </Button>
-            </form>
+              )}
+              {signingOut ? "Signing out..." : "Sign out"}
+            </Button>
           </div>
         </CardContent>
       </Card>

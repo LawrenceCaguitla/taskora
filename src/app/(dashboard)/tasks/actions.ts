@@ -43,22 +43,26 @@ export async function createTaskAction(
     ? rawPriority
     : "medium";
 
-  const { error } = await auth.supabase.from("tasks").insert({
-    user_id: auth.user.id,
-    group_id: groupId,
-    title,
-    description,
-    priority,
-    due_date: dueDate,
-    assigned_to: groupId ? assignedTo : null,
-  });
+  try {
+    const { error } = await auth.supabase.from("tasks").insert({
+      user_id: auth.user.id,
+      group_id: groupId,
+      title,
+      description,
+      priority,
+      due_date: dueDate,
+      assigned_to: groupId ? assignedTo : null,
+    });
 
-  if (error) {
-    return { error: error.message };
+    if (error) {
+      return { error: error.message };
+    }
+
+    revalidateTaskViews(groupId);
+    return { success: "Task added." };
+  } catch {
+    return { error: "Could not add task right now. Please try again." };
   }
-
-  revalidateTaskViews(groupId);
-  return { success: "Task added." };
 }
 
 export async function toggleTaskStatusAction(
@@ -71,21 +75,35 @@ export async function toggleTaskStatusAction(
     return { error: "Supabase is not configured yet." };
   }
 
-  if (!VALID_STATUSES.has(nextStatus)) {
+  if (!taskId || !VALID_STATUSES.has(nextStatus)) {
     return { error: "Invalid task status." };
   }
 
-  const { error } = await auth.supabase
-    .from("tasks")
-    .update({ status: nextStatus })
-    .eq("id", taskId);
+  try {
+    const { data, error } = await auth.supabase
+      .from("tasks")
+      .update({ status: nextStatus })
+      .eq("id", taskId)
+      .select("id")
+      .maybeSingle();
 
-  if (error) {
-    return { error: error.message };
+    if (error) {
+      return { error: error.message };
+    }
+
+    if (!data) {
+      return {
+        error: "This task could not be updated. It may have been deleted or access changed.",
+      };
+    }
+
+    revalidateTaskViews(groupId);
+    return { success: "Status updated." };
+  } catch {
+    return {
+      error: "Unable to save task status. Check your connection and try again.",
+    };
   }
-
-  revalidateTaskViews(groupId);
-  return { success: "Status updated." };
 }
 
 export async function updateTaskAction(
@@ -109,23 +127,32 @@ export async function updateTaskAction(
     return { error: "Task title is required." };
   }
 
-  const { error } = await auth.supabase
-    .from("tasks")
-    .update({
-      title,
-      priority: VALID_PRIORITIES.has(rawPriority) ? rawPriority : "medium",
-      status: VALID_STATUSES.has(rawStatus) ? rawStatus : "todo",
-      due_date: dueDate,
-      assigned_to: groupId ? assignedTo : null,
-    })
-    .eq("id", taskId);
+  try {
+    const { data, error } = await auth.supabase
+      .from("tasks")
+      .update({
+        title,
+        priority: VALID_PRIORITIES.has(rawPriority) ? rawPriority : "medium",
+        status: VALID_STATUSES.has(rawStatus) ? rawStatus : "todo",
+        due_date: dueDate,
+        assigned_to: groupId ? assignedTo : null,
+      })
+      .eq("id", taskId)
+      .select("id")
+      .maybeSingle();
 
-  if (error) {
-    return { error: error.message };
+    if (error) {
+      return { error: error.message };
+    }
+    if (!data) {
+      return { error: "Task not found or you no longer have permission to edit it." };
+    }
+
+    revalidateTaskViews(groupId);
+    return { success: "Task updated." };
+  } catch {
+    return { error: "Could not save changes. Please try again." };
   }
-
-  revalidateTaskViews(groupId);
-  return { success: "Task updated." };
 }
 
 export async function deleteTaskAction(
@@ -137,12 +164,16 @@ export async function deleteTaskAction(
     return { error: "Supabase is not configured yet." };
   }
 
-  const { error } = await auth.supabase.from("tasks").delete().eq("id", taskId);
+  try {
+    const { error } = await auth.supabase.from("tasks").delete().eq("id", taskId);
 
-  if (error) {
-    return { error: error.message };
+    if (error) {
+      return { error: error.message };
+    }
+
+    revalidateTaskViews(groupId);
+    return { success: "Task deleted." };
+  } catch {
+    return { error: "Could not delete task. Please try again." };
   }
-
-  revalidateTaskViews(groupId);
-  return { success: "Task deleted." };
 }

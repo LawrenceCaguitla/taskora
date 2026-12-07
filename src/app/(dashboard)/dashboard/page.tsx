@@ -11,7 +11,8 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { SetupBanner } from "@/components/layout/setup-banner";
-import { QuickTaskRow } from "@/components/tasks/quick-task-row";
+import { LoadErrorState } from "@/components/loading/load-error-state";
+import { DashboardTasksList } from "@/components/tasks/quick-task-row";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,7 +44,10 @@ export default async function DashboardPage() {
     );
   }
 
-  const [{ data: tasksData }, { data: groupsData }] = await Promise.all([
+  const [
+    { data: tasksData, error: tasksError },
+    { data: groupsData, error: groupsError },
+  ] = await Promise.all([
     auth.supabase
       .from("tasks")
       .select("*")
@@ -56,9 +60,29 @@ export default async function DashboardPage() {
       .returns<GroupRecord[]>(),
   ]);
 
+  if (tasksError || groupsError) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title={`Welcome back, ${auth.profile.full_name.split(" ")[0] || "there"}`}
+          description="Overview of your personal tasks, collaborative groups, and recent workspace updates."
+        />
+        <LoadErrorState
+          title="Could not load your dashboard"
+          description={
+            tasksError?.message ||
+            groupsError?.message ||
+            "Please check your connection and try again."
+          }
+        />
+      </div>
+    );
+  }
+
   const tasks = tasksData ?? [];
   const groups = groupsData ?? [];
   const groupNameMap = new Map(groups.map((g) => [g.id, g.name]));
+  const groupNamesRecord = Object.fromEntries(groups.map((g) => [g.id, g.name]));
 
   const today = new Date().toISOString().slice(0, 10);
   const openTasks = tasks.filter((t) => t.status !== "done");
@@ -177,17 +201,11 @@ export default async function DashboardPage() {
                 </p>
               </div>
             ) : (
-              <ul className="divide-y divide-border">
-                {upcomingTasks.map((task) => (
-                  <QuickTaskRow
-                    key={task.id}
-                    task={task}
-                    groupName={
-                      task.group_id ? groupNameMap.get(task.group_id) : null
-                    }
-                  />
-                ))}
-              </ul>
+              <DashboardTasksList
+                tasks={upcomingTasks}
+                groupNames={groupNamesRecord}
+                currentUserId={auth.user.id}
+              />
             )}
           </CardContent>
         </Card>

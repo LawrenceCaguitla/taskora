@@ -6,6 +6,7 @@ import {
   deleteGroupAction,
   leaveGroupAction,
 } from "@/app/(dashboard)/groups/actions";
+import { Spinner } from "@/components/loading/spinner";
 import { Button } from "@/components/ui/button";
 
 export function GroupDangerButton({
@@ -45,6 +46,7 @@ export function GroupDangerButton({
             disabled={pending}
             onClick={handleConfirm}
           >
+            {pending && <Spinner size="sm" />}
             {pending
               ? isDelete
                 ? "Deleting..."
