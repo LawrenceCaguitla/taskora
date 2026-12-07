@@ -16,7 +16,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getAuthContext } from "@/lib/supabase/auth";
-import type { GroupRecord } from "@/lib/types";
+import type { GroupRecord, GroupRole } from "@/lib/types";
 
 export const metadata: Metadata = {
   title: "Groups",
@@ -24,7 +24,8 @@ export const metadata: Metadata = {
 
 interface MembershipRow {
   group_id: string;
-  role: "owner" | "member";
+  user_id: string;
+  role: GroupRole;
 }
 
 interface TaskCountRow {
@@ -64,7 +65,7 @@ export default async function GroupsPage({
       .returns<GroupRecord[]>(),
     auth.supabase
       .from("group_members")
-      .select("group_id, role")
+      .select("group_id, user_id, role")
       .returns<MembershipRow[]>(),
     auth.supabase
       .from("tasks")
@@ -98,11 +99,15 @@ export default async function GroupsPage({
   const groupTasks = taskRows ?? [];
 
   const memberCountByGroup = new Map<string, number>();
+  const myRoleByGroup = new Map<string, GroupRole>();
   for (const row of memberships) {
     memberCountByGroup.set(
       row.group_id,
       (memberCountByGroup.get(row.group_id) ?? 0) + 1
     );
+    if (row.user_id === auth.user.id) {
+      myRoleByGroup.set(row.group_id, row.role);
+    }
   }
 
   const openTaskCountByGroup = new Map<string, number>();
@@ -152,7 +157,9 @@ export default async function GroupsPage({
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {groups.map((group) => {
-              const isOwner = group.created_by === auth.user.id;
+              const myRole =
+                myRoleByGroup.get(group.id) ??
+                (group.created_by === auth.user.id ? "owner" : "member");
               const memberCount = memberCountByGroup.get(group.id) ?? 1;
               const openCount = openTaskCountByGroup.get(group.id) ?? 0;
 
@@ -166,8 +173,11 @@ export default async function GroupsPage({
                       >
                         <FolderKanban className="h-4 w-4" />
                       </div>
-                      <Badge variant={isOwner ? "default" : "secondary"}>
-                        {isOwner ? "Owner" : "Member"}
+                      <Badge
+                        variant={myRole === "owner" ? "default" : "secondary"}
+                        className="capitalize"
+                      >
+                        {myRole}
                       </Badge>
                     </div>
                     <CardTitle>{group.name}</CardTitle>

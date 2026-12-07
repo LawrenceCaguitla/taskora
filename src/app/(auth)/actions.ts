@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -12,6 +13,15 @@ function getSafeRedirect(rawNext: FormDataEntryValue | null, fallback: string) {
     return value;
   }
   return fallback;
+}
+
+async function getRequestOrigin() {
+  const h = await headers();
+  const origin = h.get("origin");
+  if (origin) return origin;
+  const host = h.get("x-forwarded-host") || h.get("host");
+  const proto = h.get("x-forwarded-proto") || "http";
+  return host ? `${proto}://${host}` : "http://localhost:3000";
 }
 
 export async function loginAction(
@@ -74,6 +84,7 @@ export async function registerAction(
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
   const confirmPassword = String(formData.get("confirmPassword") ?? "");
+  const acceptedTerms = formData.get("acceptTerms") === "on";
 
   if (!fullName) {
     return { error: "Please enter your full name." };
@@ -87,14 +98,22 @@ export async function registerAction(
   if (password !== confirmPassword) {
     return { error: "Passwords do not match." };
   }
+  if (!acceptedTerms) {
+    return {
+      error: "Please agree to the Terms and Agreements before creating an account.",
+    };
+  }
 
+  const origin = await getRequestOrigin();
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
+      emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
       data: {
         full_name: fullName,
+        terms_accepted: "true",
       },
     },
   });
@@ -111,8 +130,173 @@ export async function registerAction(
 
   return {
     success:
-      "Account created! Check your email inbox for the confirmation link, then sign in.",
+      "Account created! Check your email inbox for the verification link, then sign in.",
   };
+}
+
+export async function forgotPasswordAction(
+  _prevState: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase is not configured yet." };
+  }
+
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (!email) {
+    return { error: "Please enter your email address." };
+  }
+
+  const origin = await getRequestOrigin();
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${origin}/auth/callback?next=/reset-password`,
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return {
+    success:
+      "If an account exists for that email, a password reset link has been sent. Check your inbox (and spam folder).",
+  };
+}
+
+export async function resetPasswordAction(
+  _prevState: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase is not configured yet." };
+  }
+
+  const password = String(formData.get("password") ?? "");
+  const confirmPassword = String(formData.get("confirmPassword") ?? "");
+
+  if (password.length < 6) {
+    return { error: "New password must be at least 6 characters long." };
+  }
+  if (password !== confirmPassword) {
+    return { error: "Passwords do not match." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ password });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath("/", "layout");
+  redirect("/dashboard");
+}
+
+export async function resendVerificationAction(): Promise<ActionState> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase is not configured yet." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user?.email) {
+    return { error: "No signed-in email address found." };
+  }
+
+  const origin = await getRequestOrigin();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: user.email,
+    options: {
+      emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
+    },
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { success: `Verification email sent to ${user.email}.` };
+}
+
+export async function deactivateAccountAction(): Promise<ActionState> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase is not configured yet." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { error } = await supabase
+    .from("profiles")
+    .update({
+      account_status: "deactivated",
+      deactivated_at: new Date().toISOString(),
+    })
+    .eq("id", user.id);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  await supabase.from("activity_logs").insert({
+    user_id: user.id,
+    group_id: null,
+    entity_type: "account",
+    action: "deactivated",
+    summary: "Deactivated account",
+  });
+
+  await supabase.auth.signOut();
+  revalidatePath("/", "layout");
+  redirect("/login?deactivated=1");
+}
+
+export async function reactivateAccountAction(): Promise<ActionState> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase is not configured yet." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { error } = await supabase
+    .from("profiles")
+    .update({
+      account_status: "active",
+      deactivated_at: null,
+    })
+    .eq("id", user.id);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  await supabase.from("activity_logs").insert({
+    user_id: user.id,
+    group_id: null,
+    entity_type: "account",
+    action: "reactivated",
+    summary: "Reactivated account",
+  });
+
+  revalidatePath("/", "layout");
+  redirect("/dashboard");
 }
 
 export async function signOutAction() {

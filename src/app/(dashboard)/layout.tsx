@@ -1,3 +1,4 @@
+import { DeactivatedScreen } from "@/components/auth/deactivated-screen";
 import { AppShell, type ShellUser } from "@/components/layout/app-shell";
 import { getAuthContext, getInitials } from "@/lib/supabase/auth";
 import type { NotificationItem } from "@/lib/types";
@@ -10,6 +11,15 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const auth = await getAuthContext();
+
+  if (auth && auth.profile.account_status === "deactivated") {
+    return (
+      <DeactivatedScreen
+        email={auth.profile.email || auth.user.email || ""}
+        deactivatedAt={auth.profile.deactivated_at}
+      />
+    );
+  }
 
   let notifications: NotificationItem[] = [];
   if (auth) {

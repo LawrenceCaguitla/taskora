@@ -1,53 +1,109 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CheckSquare, History, Users } from "lucide-react";
 import {
-  CheckSquare,
-  Clock,
-  History,
-  SlidersHorizontal,
-  Users,
-} from "lucide-react";
+  ActivityFeed,
+  type EnrichedActivity,
+} from "@/components/activity/activity-feed";
 import { PageHeader } from "@/components/layout/page-header";
-import { Badge } from "@/components/ui/badge";
+import { SetupBanner } from "@/components/layout/setup-banner";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { getAuthContext, getInitials } from "@/lib/supabase/auth";
+import type { ActivityLogItem, GroupRecord } from "@/lib/types";
 
 export const metadata: Metadata = {
   title: "Activity Log",
 };
 
-const FILTER_PLACEHOLDERS = ["All Activity", "Tasks", "Groups", "Account"];
+interface ActorProfile {
+  id: string;
+  full_name: string;
+  email: string;
+}
 
-const SUMMARY_SLOTS = [
-  {
-    label: "Total Events",
-    caption: "Workspace timeline placeholder",
-    icon: History,
-  },
-  {
-    label: "Task Updates",
-    caption: "Completions & edits placeholder",
-    icon: CheckSquare,
-  },
-  {
-    label: "Group Activity",
-    caption: "Invites & role changes placeholder",
-    icon: Users,
-  },
-];
+export default async function ActivityLogPage() {
+  const auth = await getAuthContext();
 
-export default function ActivityLogPage() {
+  if (!auth) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Activity Log"
+          description="Track personal task history, collaborative group milestones, and account events in one place."
+        />
+        <SetupBanner />
+      </div>
+    );
+  }
+
+  const [{ data: rawLogs }, { data: groups }] = await Promise.all([
+    auth.supabase
+      .from("activity_logs")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100)
+      .returns<ActivityLogItem[]>(),
+    auth.supabase
+      .from("groups")
+      .select("id, name")
+      .returns<Pick<GroupRecord, "id" | "name">[]>(),
+  ]);
+
+  const logs = rawLogs ?? [];
+  const actorIds = Array.from(new Set(logs.map((l) => l.user_id)));
+
+  const { data: actorProfiles } = actorIds.length
+    ? await auth.supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .in("id", actorIds)
+        .returns<ActorProfile[]>()
+    : { data: [] as ActorProfile[] };
+
+  const actorMap = new Map((actorProfiles ?? []).map((p) => [p.id, p]));
+  const groupMap = new Map((groups ?? []).map((g) => [g.id, g.name]));
+
+  const entries: EnrichedActivity[] = logs.map((item) => {
+    const profile = actorMap.get(item.user_id);
+    const actorName =
+      profile?.full_name || profile?.email || "Workspace Member";
+    return {
+      ...item,
+      actorName,
+      actorInitials: getInitials(profile?.full_name, profile?.email),
+      groupName: item.group_id ? groupMap.get(item.group_id) ?? null : null,
+    };
+  });
+
+  const taskEvents = entries.filter((e) => e.entity_type === "task").length;
+  const groupEvents = entries.filter((e) => e.entity_type === "group").length;
+
+  const summaryCards = [
+    {
+      label: "Total Events",
+      value: entries.length,
+      caption: "Recent workspace history",
+      icon: History,
+    },
+    {
+      label: "Task Updates",
+      value: taskEvents,
+      caption: "Created, completed, edited",
+      icon: CheckSquare,
+    },
+    {
+      label: "Group Activity",
+      value: groupEvents,
+      caption: "Joins, edits, role updates",
+      icon: Users,
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Activity Log"
-        badge="Starter Layout"
         description="Track personal task history, collaborative group milestones, and account events in one place."
         actions={
           <Button variant="outline" size="sm" asChild>
@@ -56,12 +112,11 @@ export default function ActivityLogPage() {
         }
       />
 
-      {/* Summary Placeholders */}
       <section
-        aria-label="Activity summary placeholders"
+        aria-label="Activity summary"
         className="grid grid-cols-1 gap-4 sm:grid-cols-3"
       >
-        {SUMMARY_SLOTS.map((item) => {
+        {summaryCards.map((item) => {
           const Icon = item.icon;
           return (
             <Card key={item.label}>
@@ -76,7 +131,7 @@ export default function ActivityLogPage() {
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-semibold tracking-tight text-foreground">
-                  —
+                  {item.value}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   {item.caption}
@@ -87,62 +142,7 @@ export default function ActivityLogPage() {
         })}
       </section>
 
-      {/* Filter Bar Placeholder */}
-      <Card>
-        <CardContent className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
-          <div className="flex flex-wrap items-center gap-2">
-            {FILTER_PLACEHOLDERS.map((label, idx) => (
-              <Badge
-                key={label}
-                variant={idx === 0 ? "default" : "outline"}
-                className="px-3 py-1"
-              >
-                {label}
-              </Badge>
-            ))}
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled
-            title="Activity filters will be connected in a future phase"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-            Filter by Date
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Timeline Placeholder Area */}
-      {/* ponytail: starter UI only; wire dedicated activity_logs queries in a future phase */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Timeline</CardTitle>
-          <CardDescription>
-            Chronological workspace activity entries will appear here once
-            activity logging is implemented.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex min-h-[280px] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/35 px-6 py-12 text-center">
-            <div
-              className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm"
-              aria-hidden="true"
-            >
-              <Clock className="h-5 w-5" />
-            </div>
-            <Badge variant="outline" className="mb-2 bg-card">
-              Reserved for Activity Feed
-            </Badge>
-            <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-              This section is structured to display task creations, completions,
-              group invitations, and account changes when full activity logging
-              is built.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      <ActivityFeed entries={entries} currentUserId={auth.user.id} />
     </div>
   );
 }

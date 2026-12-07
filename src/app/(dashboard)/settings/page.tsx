@@ -29,7 +29,11 @@ export default async function SettingsPage() {
         title="Settings"
         description="Configure your workspace preferences, appearance, and account security."
       />
-      <SettingsForms defaultView={auth.profile.default_view} />
+      <SettingsForms
+        defaultView={auth.profile.default_view}
+        email={auth.profile.email || auth.user.email || ""}
+        emailVerified={Boolean(auth.user.email_confirmed_at)}
+      />
     </div>
   );
 }

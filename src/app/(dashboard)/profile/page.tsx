@@ -84,7 +84,20 @@ export default async function ProfilePage() {
               </p>
             </div>
           </div>
-          <Badge variant="outline">Member since {memberSince}</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant="outline"
+              className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+            >
+              {auth.profile.account_status === "deactivated"
+                ? "Deactivated"
+                : "Active"}
+            </Badge>
+            <Badge variant="outline">
+              {auth.user.email_confirmed_at ? "Email Verified" : "Unverified"}
+            </Badge>
+            <Badge variant="outline">Member since {memberSince}</Badge>
+          </div>
         </CardContent>
       </Card>
 

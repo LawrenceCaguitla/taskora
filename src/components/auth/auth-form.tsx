@@ -15,17 +15,24 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import type { ActionState } from "@/lib/types";
 
 interface AuthFormProps {
   mode: "login" | "register";
   nextPath?: string;
+  notice?: string;
   disabled?: boolean;
 }
 
 const INITIAL_STATE: ActionState = {};
 
-export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
+export function AuthForm({
+  mode,
+  nextPath,
+  notice,
+  disabled = false,
+}: AuthFormProps) {
   const action = mode === "login" ? loginAction : registerAction;
   const [state, formAction, pending] = React.useActionState(
     action,
@@ -55,6 +62,15 @@ export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
         <form action={formAction} className="space-y-4">
           {nextPath && <input type="hidden" name="next" value={nextPath} />}
 
+          {notice && !state.error && (
+            <div
+              role="status"
+              className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
+            >
+              {notice}
+            </div>
+          )}
+
           {state.error && (
             <div
               role="alert"
@@ -67,7 +83,7 @@ export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
           {state.success && (
             <div
               role="status"
-              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
             >
               {state.success}
             </div>
@@ -113,10 +129,9 @@ export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
                 </Link>
               )}
             </div>
-            <Input
+            <PasswordInput
               id="auth-password"
               name="password"
-              type="password"
               autoComplete={isLogin ? "current-password" : "new-password"}
               placeholder={
                 isLogin ? "Enter your password" : "At least 6 characters"
@@ -128,19 +143,45 @@ export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
           </div>
 
           {!isLogin && (
-            <div className="space-y-2">
-              <Label htmlFor="auth-confirm-password">Confirm password</Label>
-              <Input
-                id="auth-confirm-password"
-                name="confirmPassword"
-                type="password"
-                autoComplete="new-password"
-                placeholder="Re-enter your password"
-                minLength={6}
-                required
-                disabled={disabled || pending}
-              />
-            </div>
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="auth-confirm-password">Confirm password</Label>
+                <PasswordInput
+                  id="auth-confirm-password"
+                  name="confirmPassword"
+                  autoComplete="new-password"
+                  placeholder="Re-enter your password"
+                  minLength={6}
+                  required
+                  disabled={disabled || pending}
+                />
+              </div>
+
+              <label
+                htmlFor="accept-terms"
+                className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground cursor-pointer"
+              >
+                <input
+                  id="accept-terms"
+                  name="acceptTerms"
+                  type="checkbox"
+                  required
+                  disabled={disabled || pending}
+                  className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
+                />
+                <span>
+                  I have read and agree to the Taskora{" "}
+                  <Link
+                    href="/terms"
+                    target="_blank"
+                    className="font-medium text-primary hover:underline"
+                  >
+                    Terms and Agreements
+                  </Link>
+                  .
+                </span>
+              </label>
+            </>
           )}
 
           <Button
@@ -157,19 +198,6 @@ export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
                 ? "Sign in"
                 : "Create account"}
           </Button>
-
-          {!isLogin && (
-            <p className="text-center text-xs text-muted-foreground">
-              By creating an account, you review our{" "}
-              <Link
-                href="/terms"
-                className="font-medium text-primary hover:underline"
-              >
-                Terms and Agreements
-              </Link>
-              .
-            </p>
-          )}
         </form>
       </CardContent>
       <CardFooter className="justify-center border-t border-border pt-5">

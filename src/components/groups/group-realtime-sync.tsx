@@ -38,6 +38,16 @@ export function GroupRealtimeSync({ groupId }: { groupId: string }) {
         },
         () => router.refresh()
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "task_categories",
+          filter: `group_id=eq.${groupId}`,
+        },
+        () => router.refresh()
+      )
       .subscribe();
 
     return () => {

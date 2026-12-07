@@ -35,8 +35,17 @@ export async function updateProfileAction(
     return { error: error.message };
   }
 
+  await auth.supabase.from("activity_logs").insert({
+    user_id: auth.user.id,
+    group_id: null,
+    entity_type: "account",
+    action: "profile_updated",
+    summary: `Updated profile details (${fullName})`,
+  });
+
   revalidatePath("/", "layout");
   revalidatePath("/profile");
   revalidatePath("/dashboard");
+  revalidatePath("/activity");
   return { success: "Profile updated." };
 }

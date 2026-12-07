@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { GroupDangerButton } from "@/components/groups/group-danger-button";
+import { GroupEditForm } from "@/components/groups/group-edit-form";
+import { GroupMembersCard } from "@/components/groups/group-members-card";
 import { GroupRealtimeSync } from "@/components/groups/group-realtime-sync";
 import { InviteLinkCard } from "@/components/groups/invite-link-card";
 import { PageHeader } from "@/components/layout/page-header";
 import { SetupBanner } from "@/components/layout/setup-banner";
 import { LoadErrorState } from "@/components/loading/load-error-state";
 import { TaskWorkspace } from "@/components/tasks/task-workspace";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -16,10 +16,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { getAuthContext, getInitials } from "@/lib/supabase/auth";
+import { getAuthContext } from "@/lib/supabase/auth";
 import type {
   GroupMemberWithProfile,
   GroupRecord,
+  GroupRole,
+  TaskCategory,
   TaskItem,
 } from "@/lib/types";
 
@@ -33,7 +35,7 @@ const UUID_REGEX =
 interface RawMember {
   group_id: string;
   user_id: string;
-  role: "owner" | "member";
+  role: GroupRole;
   joined_at: string;
 }
 
@@ -73,6 +75,7 @@ export default async function GroupDetailsPage({
     { data: group, error: groupError },
     { data: rawMembers, error: membersError },
     { data: tasks, error: tasksError },
+    { data: categories },
   ] = await Promise.all([
     auth.supabase
       .from("groups")
@@ -91,6 +94,12 @@ export default async function GroupDetailsPage({
       .eq("group_id", id)
       .order("created_at", { ascending: false })
       .returns<TaskItem[]>(),
+    auth.supabase
+      .from("task_categories")
+      .select("*")
+      .eq("group_id", id)
+      .order("created_at", { ascending: true })
+      .returns<TaskCategory[]>(),
   ]);
 
   if (groupError || membersError || tasksError) {
@@ -138,7 +147,9 @@ export default async function GroupDetailsPage({
   }));
 
   const currentMember = members.find((m) => m.user_id === auth.user.id);
-  const isOwner = currentMember?.role === "owner";
+  const currentRole: GroupRole = currentMember?.role ?? "member";
+  const isOwner = currentRole === "owner";
+  const canEditGroup = currentRole === "owner" || currentRole === "admin";
 
   return (
     <div className="space-y-6">
@@ -146,7 +157,13 @@ export default async function GroupDetailsPage({
 
       <PageHeader
         title={group.name}
-        badge={isOwner ? "Owner" : "Member"}
+        badge={
+          currentRole === "owner"
+            ? "Owner"
+            : currentRole === "admin"
+              ? "Admin"
+              : "Member"
+        }
         backHref="/groups"
         backLabel="Back to Groups"
         description={
@@ -159,6 +176,7 @@ export default async function GroupDetailsPage({
         <div className="lg:col-span-2">
           <TaskWorkspace
             tasks={tasks ?? []}
+            categories={categories ?? []}
             groupId={group.id}
             currentUserId={auth.user.id}
             members={members}
@@ -169,65 +187,20 @@ export default async function GroupDetailsPage({
         <div className="space-y-6">
           <InviteLinkCard inviteCode={group.invite_code} />
 
-          <Card>
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base">Members</CardTitle>
-                <Badge variant="secondary">{members.length}</Badge>
-              </div>
-              <CardDescription>
-                Everyone with access to this group&apos;s tasks.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-3">
-                {members.map((member) => {
-                  const name =
-                    member.profile?.full_name ||
-                    member.profile?.email ||
-                    "Member";
-                  const email = member.profile?.email || "";
-                  return (
-                    <li
-                      key={member.user_id}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <Avatar className="h-8 w-8">
-                          <AvatarFallback>
-                            {getInitials(name, email)}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground">
-                            {name}
-                            {member.user_id === auth.user.id && (
-                              <span className="ml-1 text-xs text-muted-foreground">
-                                (You)
-                              </span>
-                            )}
-                          </p>
-                          {email && (
-                            <p className="truncate text-xs text-muted-foreground">
-                              {email}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <Badge
-                        variant={
-                          member.role === "owner" ? "default" : "outline"
-                        }
-                        className="shrink-0 capitalize"
-                      >
-                        {member.role}
-                      </Badge>
-                    </li>
-                  );
-                })}
-              </ul>
-            </CardContent>
-          </Card>
+          <GroupMembersCard
+            groupId={group.id}
+            members={members}
+            currentUserId={auth.user.id}
+            currentRole={currentRole}
+          />
+
+          {canEditGroup && (
+            <GroupEditForm
+              groupId={group.id}
+              initialName={group.name}
+              initialDescription={group.description}
+            />
+          )}
 
           <Card>
             <CardHeader className="pb-3">

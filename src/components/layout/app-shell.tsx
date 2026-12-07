@@ -19,6 +19,7 @@ import { signOutAction } from "@/app/(auth)/actions";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { NotificationBell } from "@/components/layout/notification-bell";
 import { Spinner } from "@/components/loading/spinner";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -225,7 +226,8 @@ export function AppShell({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
+            <ThemeToggle />
             {user.signedIn && (
               <>
                 <NotificationBell

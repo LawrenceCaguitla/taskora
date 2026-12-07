@@ -7,16 +7,20 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  Palette,
   Pencil,
   Plus,
   RefreshCw,
   Search,
+  Tag,
   Trash2,
   User as UserIcon,
   X,
 } from "lucide-react";
 import {
+  createCategoryAction,
   createTaskAction,
+  deleteCategoryAction,
   deleteTaskAction,
   updateTaskAction,
 } from "@/app/(dashboard)/tasks/actions";
@@ -31,6 +35,7 @@ import { useOptimisticTasks } from "@/hooks/use-optimistic-tasks";
 import type {
   ActionState,
   GroupMemberWithProfile,
+  TaskCategory,
   TaskItem,
   TaskPriority,
   TaskStatus,
@@ -46,10 +51,20 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "completed", label: "Completed" },
 ];
 
+const COLOR_SWATCHES = [
+  { label: "Blue", hex: "#2563EB" },
+  { label: "Emerald", hex: "#10B981" },
+  { label: "Violet", hex: "#8B5CF6" },
+  { label: "Amber", hex: "#F59E0B" },
+  { label: "Rose", hex: "#F43F5E" },
+  { label: "Cyan", hex: "#06B6D4" },
+];
+
 const PRIORITY_STYLES: Record<TaskPriority, string> = {
-  high: "border-red-200 bg-red-50 text-red-700",
-  medium: "border-amber-200 bg-amber-50 text-amber-800",
-  low: "border-slate-200 bg-slate-100 text-slate-700",
+  high: "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300",
+  medium:
+    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300",
+  low: "border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
 };
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
@@ -77,8 +92,87 @@ function formatCompletedTime(iso?: string | null) {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+function ColorSwatchPicker({
+  name,
+  value,
+  onChange,
+  allowNone = true,
+  disabled = false,
+}: {
+  name: string;
+  value: string;
+  onChange: (hex: string) => void;
+  allowNone?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <input type="hidden" name={name} value={value} />
+      {allowNone && (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange("")}
+          title="Default / category color"
+          aria-label="No custom color"
+          aria-pressed={value === ""}
+          className={cn(
+            "flex h-6 items-center rounded-full border px-2 text-[11px] font-medium transition-colors",
+            value === ""
+              ? "border-primary bg-primary/10 text-primary"
+              : "border-border bg-card text-muted-foreground hover:text-foreground"
+          )}
+        >
+          Auto
+        </button>
+      )}
+      {COLOR_SWATCHES.map((swatch) => {
+        const selected = value.toUpperCase() === swatch.hex;
+        return (
+          <button
+            key={swatch.hex}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(swatch.hex)}
+            title={swatch.label}
+            aria-label={`Select ${swatch.label} color`}
+            aria-pressed={selected}
+            className={cn(
+              "flex h-6 w-6 items-center justify-center rounded-full border transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selected
+                ? "scale-110 border-foreground ring-2 ring-ring/40"
+                : "border-black/10 hover:scale-105"
+            )}
+            style={{ backgroundColor: swatch.hex }}
+          >
+            {selected && (
+              <Check className="h-3 w-3 text-white" aria-hidden="true" />
+            )}
+          </button>
+        );
+      })}
+      <label
+        title="Pick custom hex color"
+        className="relative inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2 text-[11px] text-muted-foreground hover:text-foreground"
+      >
+        <Palette className="h-3 w-3" aria-hidden="true" />
+        <span>Custom</span>
+        <input
+          type="color"
+          disabled={disabled}
+          value={value || "#2563EB"}
+          onChange={(e) => onChange(e.target.value.toUpperCase())}
+          aria-label="Custom color picker"
+          className="sr-only"
+        />
+      </label>
+    </div>
+  );
+}
+
 interface TaskWorkspaceProps {
   tasks: TaskItem[];
+  categories?: TaskCategory[];
   groupId?: string;
   currentUserId?: string;
   members?: GroupMemberWithProfile[];
@@ -90,6 +184,7 @@ const INITIAL_ACTION: ActionState = {};
 
 export function TaskWorkspace({
   tasks: serverTasks,
+  categories = [],
   groupId,
   currentUserId,
   members = [],
@@ -97,8 +192,13 @@ export function TaskWorkspace({
   heading = "Tasks",
 }: TaskWorkspaceProps) {
   const [filter, setFilter] = React.useState<FilterKey>("all");
+  const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
   const [search, setSearch] = React.useState(initialSearch);
   const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [editColor, setEditColor] = React.useState<string>("");
+  const [createColor, setCreateColor] = React.useState<string>("");
+  const [showNewCategory, setShowNewCategory] = React.useState(false);
+  const [newCategoryColor, setNewCategoryColor] = React.useState("#2563EB");
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const [deletingIds, setDeletingIds] = React.useState<Set<string>>(
     () => new Set()
@@ -119,7 +219,6 @@ export function TaskWorkspace({
     currentUserId,
   });
 
-  // Only show subtle "Syncing..." badge in header if background updates take > 300ms.
   const showSyncingHint = useDelayedLoading(inFlightIds.size > 0, 300);
 
   const createFormRef = React.useRef<HTMLFormElement>(null);
@@ -128,11 +227,23 @@ export function TaskWorkspace({
       const result = await createTaskAction(prev, formData);
       if (result.success) {
         createFormRef.current?.reset();
+        setCreateColor("");
       }
       return result;
     },
     INITIAL_ACTION
   );
+
+  const categoryFormRef = React.useRef<HTMLFormElement>(null);
+  const [categoryState, categoryAction, isCreatingCategory] =
+    React.useActionState(async (prev: ActionState, formData: FormData) => {
+      const result = await createCategoryAction(prev, formData);
+      if (result.success) {
+        categoryFormRef.current?.reset();
+        setShowNewCategory(false);
+      }
+      return result;
+    }, INITIAL_ACTION);
 
   const [editState, editAction, isEditing] = React.useActionState(
     async (prev: ActionState, formData: FormData) => {
@@ -162,10 +273,18 @@ export function TaskWorkspace({
     return map;
   }, [members]);
 
+  const categoryById = React.useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
   const filteredTasks = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((task) => {
       if (q && !task.title.toLowerCase().includes(q)) {
+        return false;
+      }
+      if (categoryFilter !== "all" && task.category_id !== categoryFilter) {
         return false;
       }
       if (filter === "completed") return task.status === "done";
@@ -181,7 +300,7 @@ export function TaskWorkspace({
       }
       return true;
     });
-  }, [tasks, filter, search, today]);
+  }, [tasks, filter, categoryFilter, search, today]);
 
   async function handleDelete(task: TaskItem) {
     if (deletingRef.current.has(task.id) || isTaskInFlight(task.id)) return;
@@ -204,9 +323,19 @@ export function TaskWorkspace({
     }
   }
 
+  async function handleDeleteCategory(categoryId: string) {
+    if (categoryFilter === categoryId) {
+      setCategoryFilter("all");
+    }
+    const res = await deleteCategoryAction(categoryId, groupId);
+    if (res?.error) {
+      setDeleteError(res.error);
+    }
+  }
+
   return (
     <div className="space-y-6">
-      {/* Progress Overview Bar (updates immediately with optimistic toggles) */}
+      {/* Progress Overview Bar */}
       {totalCount > 0 && (
         <Card>
           <CardContent className="p-4">
@@ -288,9 +417,29 @@ export function TaskWorkspace({
               </div>
             </div>
 
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              {groupId && members.length > 0 ? (
-                <div className="w-full space-y-1.5 sm:max-w-xs">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+              <div className="space-y-1.5 sm:col-span-4">
+                <Label htmlFor={`task-category-${groupId ?? "personal"}`}>
+                  Category
+                </Label>
+                <select
+                  id={`task-category-${groupId ?? "personal"}`}
+                  name="categoryId"
+                  defaultValue=""
+                  disabled={isCreating}
+                  className="flex h-10 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">No category</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {groupId && members.length > 0 && (
+                <div className="space-y-1.5 sm:col-span-4">
                   <Label htmlFor={`task-assignee-${groupId}`}>Assign to</Label>
                   <select
                     id={`task-assignee-${groupId}`}
@@ -309,10 +458,29 @@ export function TaskWorkspace({
                     ))}
                   </select>
                 </div>
-              ) : (
-                <div />
               )}
 
+              <div
+                className={cn(
+                  "space-y-1.5",
+                  groupId && members.length > 0
+                    ? "sm:col-span-4"
+                    : "sm:col-span-8"
+                )}
+              >
+                <Label>Task color</Label>
+                <div className="flex min-h-10 items-center">
+                  <ColorSwatchPicker
+                    name="color"
+                    value={createColor}
+                    onChange={setCreateColor}
+                    disabled={isCreating}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
               <Button
                 type="submit"
                 size="sm"
@@ -342,41 +510,160 @@ export function TaskWorkspace({
         </CardContent>
       </Card>
 
-      {/* Filter & Search Bar */}
+      {/* Categories & Filters Card */}
       <Card>
-        <CardContent className="flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center">
-          <div className="flex flex-wrap items-center gap-2">
-            {FILTERS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setFilter(item.key)}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  filter === item.key
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
+        <CardContent className="space-y-3 p-4">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex flex-wrap items-center gap-2">
+              {FILTERS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setFilter(item.key)}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    filter === item.key
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={`Filter ${heading.toLowerCase()}...`}
+                aria-label={`Filter ${heading}`}
+                className="h-9 pl-8 text-xs"
+              />
+            </div>
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={`Filter ${heading.toLowerCase()}...`}
-              aria-label={`Filter ${heading}`}
-              className="h-9 pl-8 text-xs"
-            />
+          {/* Categories Strip */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+              <Tag className="h-3 w-3" aria-hidden="true" />
+              Categories:
+            </span>
+            <button
+              type="button"
+              onClick={() => setCategoryFilter("all")}
+              className={cn(
+                "rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors",
+                categoryFilter === "all"
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+              )}
+            >
+              All
+            </button>
+            {categories.map((cat) => {
+              const selected = categoryFilter === cat.id;
+              return (
+                <span
+                  key={cat.id}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1 py-0.5 text-xs font-medium transition-colors",
+                    selected
+                      ? "border-primary bg-primary/10 text-foreground"
+                      : "border-border bg-card text-muted-foreground"
+                  )}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCategoryFilter(selected ? "all" : cat.id)
+                    }
+                    className="inline-flex items-center gap-1.5 hover:text-foreground"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: cat.color }}
+                      aria-hidden="true"
+                    />
+                    {cat.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteCategory(cat.id)}
+                    aria-label={`Delete category ${cat.name}`}
+                    className="rounded-full p-0.5 text-muted-foreground hover:bg-accent hover:text-destructive"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </span>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setShowNewCategory((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+              New Category
+            </button>
           </div>
+
+          {showNewCategory && (
+            <form
+              ref={categoryFormRef}
+              action={categoryAction}
+              className="space-y-3 rounded-lg border border-border bg-muted/40 p-3"
+            >
+              {groupId && (
+                <input type="hidden" name="groupId" value={groupId} />
+              )}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <Input
+                  name="name"
+                  placeholder="Category name (e.g. School, Urgent, Design)"
+                  required
+                  maxLength={40}
+                  disabled={isCreatingCategory}
+                  className="h-9 sm:max-w-xs"
+                />
+                <ColorSwatchPicker
+                  name="color"
+                  value={newCategoryColor}
+                  onChange={setNewCategoryColor}
+                  allowNone={false}
+                  disabled={isCreatingCategory}
+                />
+                <div className="flex items-center gap-1.5 sm:ml-auto">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowNewCategory(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isCreatingCategory}
+                  >
+                    {isCreatingCategory && <Spinner size="xs" />}
+                    Add
+                  </Button>
+                </div>
+              </div>
+              {categoryState.error && (
+                <p role="alert" className="text-xs font-medium text-destructive">
+                  {categoryState.error}
+                </p>
+              )}
+            </form>
+          )}
         </CardContent>
       </Card>
 
@@ -387,7 +674,10 @@ export function TaskWorkspace({
           className="flex flex-col justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive sm:flex-row sm:items-center"
         >
           <div className="flex items-start gap-2.5">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <AlertCircle
+              className="mt-0.5 h-4 w-4 shrink-0"
+              aria-hidden="true"
+            />
             <div>
               <p className="font-medium">
                 Could not update &ldquo;{lastError.taskTitle}&rdquo; — previous
@@ -478,7 +768,7 @@ export function TaskWorkspace({
               <p className="mt-1 max-w-sm text-xs text-muted-foreground">
                 {tasks.length === 0
                   ? "Use the form above to add your first task."
-                  : "Try switching filters or clearing your search query."}
+                  : "Try switching filters, categories, or clearing your search query."}
               </p>
             </div>
           ) : (
@@ -492,6 +782,10 @@ export function TaskWorkspace({
                 const assigneeName = task.assigned_to
                   ? memberNameById.get(task.assigned_to)
                   : null;
+                const category = task.category_id
+                  ? categoryById.get(task.category_id)
+                  : null;
+                const accentColor = task.color || category?.color || null;
                 const completedByName = isDone
                   ? task.completed_by === currentUserId
                     ? "You"
@@ -559,30 +853,52 @@ export function TaskWorkspace({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          {groupId && members.length > 0 ? (
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-2">
                             <select
-                              name="assignedTo"
-                              defaultValue={task.assigned_to ?? ""}
-                              aria-label="Edit assignee"
+                              name="categoryId"
+                              defaultValue={task.category_id ?? ""}
+                              aria-label="Edit category"
                               disabled={isEditing}
                               className="flex h-9 rounded-lg border border-input bg-card px-2.5 text-xs"
                             >
-                              <option value="">Unassigned</option>
-                              {members.map((member) => (
-                                <option
-                                  key={member.user_id}
-                                  value={member.user_id}
-                                >
-                                  {member.profile?.full_name ||
-                                    member.profile?.email ||
-                                    "Member"}
+                              <option value="">No category</option>
+                              {categories.map((cat) => (
+                                <option key={cat.id} value={cat.id}>
+                                  {cat.name}
                                 </option>
                               ))}
                             </select>
-                          ) : (
-                            <div />
-                          )}
+
+                            {groupId && members.length > 0 && (
+                              <select
+                                name="assignedTo"
+                                defaultValue={task.assigned_to ?? ""}
+                                aria-label="Edit assignee"
+                                disabled={isEditing}
+                                className="flex h-9 rounded-lg border border-input bg-card px-2.5 text-xs"
+                              >
+                                <option value="">Unassigned</option>
+                                {members.map((member) => (
+                                  <option
+                                    key={member.user_id}
+                                    value={member.user_id}
+                                  >
+                                    {member.profile?.full_name ||
+                                      member.profile?.email ||
+                                      "Member"}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+
+                            <ColorSwatchPicker
+                              name="color"
+                              value={editColor}
+                              onChange={setEditColor}
+                              disabled={isEditing}
+                            />
+                          </div>
 
                           <div className="flex items-center gap-2">
                             <Button
@@ -633,6 +949,14 @@ export function TaskWorkspace({
                     )}
                   >
                     <div className="flex items-start gap-3">
+                      {accentColor && (
+                        <span
+                          aria-hidden="true"
+                          className="mt-0.5 h-10 w-1 shrink-0 rounded-full"
+                          style={{ backgroundColor: accentColor }}
+                        />
+                      )}
+
                       <button
                         type="button"
                         role="checkbox"
@@ -673,6 +997,16 @@ export function TaskWorkspace({
                           >
                             {task.priority}
                           </Badge>
+                          {category && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground">
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{ backgroundColor: category.color }}
+                                aria-hidden="true"
+                              />
+                              {category.name}
+                            </span>
+                          )}
                           {task.status === "in_progress" && (
                             <Badge variant="default">
                               {STATUS_LABELS[task.status]}
@@ -705,7 +1039,7 @@ export function TaskWorkspace({
                             </span>
                           )}
                           {isDone && (completedByName || completedWhen) && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                               <CheckCircle2
                                 className="h-3 w-3"
                                 aria-hidden="true"
@@ -724,7 +1058,10 @@ export function TaskWorkspace({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={() => setEditingId(task.id)}
+                        onClick={() => {
+                          setEditingId(task.id);
+                          setEditColor(task.color ?? "");
+                        }}
                         disabled={isDeleting || isTogglePending}
                         aria-label={`Edit "${task.title}"`}
                       >
