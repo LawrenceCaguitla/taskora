@@ -6,10 +6,11 @@ const PROTECTED_PREFIXES = [
   "/dashboard",
   "/tasks",
   "/groups",
+  "/activity",
   "/profile",
   "/settings",
 ];
-const AUTH_ROUTES = ["/login", "/register"];
+const AUTH_ROUTES = ["/login", "/register", "/forgot-password"];
 
 export async function middleware(request: NextRequest) {
   const config = getSupabaseConfig();
@@ -73,9 +74,11 @@ export const config = {
     "/dashboard/:path*",
     "/tasks/:path*",
     "/groups/:path*",
+    "/activity/:path*",
     "/profile/:path*",
     "/settings/:path*",
     "/login",
     "/register",
+    "/forgot-password",
   ],
 };

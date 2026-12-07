@@ -102,7 +102,17 @@ export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="auth-password">Password</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="auth-password">Password</Label>
+              {isLogin && (
+                <Link
+                  href="/forgot-password"
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              )}
+            </div>
             <Input
               id="auth-password"
               name="password"
@@ -147,6 +157,19 @@ export function AuthForm({ mode, nextPath, disabled = false }: AuthFormProps) {
                 ? "Sign in"
                 : "Create account"}
           </Button>
+
+          {!isLogin && (
+            <p className="text-center text-xs text-muted-foreground">
+              By creating an account, you review our{" "}
+              <Link
+                href="/terms"
+                className="font-medium text-primary hover:underline"
+              >
+                Terms and Agreements
+              </Link>
+              .
+            </p>
+          )}
         </form>
       </CardContent>
       <CardFooter className="justify-center border-t border-border pt-5">

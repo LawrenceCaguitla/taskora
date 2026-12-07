@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   CheckSquare,
   ExternalLink,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -35,6 +36,7 @@ const NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "My Tasks", href: "/tasks", icon: CheckSquare },
   { label: "Groups", href: "/groups", icon: Users },
+  { label: "Activity Log", href: "/activity", icon: History },
   { label: "Profile", href: "/profile", icon: User },
   { label: "Settings", href: "/settings", icon: Settings },
 ];

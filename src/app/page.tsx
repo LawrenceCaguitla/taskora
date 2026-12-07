@@ -130,7 +130,14 @@ export default function LandingPage() {
               <div className="grid min-h-[280px] grid-cols-1 md:grid-cols-12">
                 <div className="hidden border-r border-border bg-muted/20 p-4 md:col-span-3 md:block">
                   <div className="space-y-1.5">
-                    {["Dashboard", "My Tasks", "Groups", "Profile", "Settings"].map(
+                    {[
+                      "Dashboard",
+                      "My Tasks",
+                      "Groups",
+                      "Activity Log",
+                      "Profile",
+                      "Settings",
+                    ].map(
                       (item, idx) => (
                         <div
                           key={item}
@@ -266,6 +273,9 @@ export default function LandingPage() {
             </Link>
             <Link href="/groups" className="hover:text-foreground">
               Groups
+            </Link>
+            <Link href="/terms" className="hover:text-foreground">
+              Terms &amp; Agreements
             </Link>
           </div>
         </div>
