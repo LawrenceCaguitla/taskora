@@ -6,7 +6,7 @@ interface BrandLogoProps {
   className?: string;
 }
 
-export function BrandLogo({ href = "/dashboard", className }: BrandLogoProps) {
+export function BrandLogo({ href = "/", className }: BrandLogoProps) {
   return (
     <Link
       href={href}

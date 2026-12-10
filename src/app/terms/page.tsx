@@ -46,7 +46,7 @@ export default function TermsPage() {
     <div className="flex min-h-screen flex-col bg-background">
       <header className="sticky top-0 z-30 border-b border-border bg-card/90 backdrop-blur-sm">
         <div className="container flex h-16 items-center justify-between gap-4">
-          <BrandLogo href="/dashboard" />
+          <BrandLogo href="/" />
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <Button variant="ghost" size="sm" asChild>
@@ -64,8 +64,8 @@ export default function TermsPage() {
           <PageHeader
             title="Terms and Agreements"
             badge="Starter Placeholder"
-            backHref="/login"
-            backLabel="Back to sign in"
+            backHref="/"
+            backLabel="Back to home"
             description="Review the Taskora workspace terms, account responsibilities, and collaborative usage guidelines."
           />
 
@@ -124,6 +124,9 @@ export default function TermsPage() {
         <div className="container flex flex-col items-center justify-between gap-4 py-6 text-xs text-muted-foreground sm:flex-row">
           <p>&copy; {new Date().getFullYear()} Taskora. Collaborative To-Do.</p>
           <div className="flex flex-wrap items-center gap-4">
+            <Link href="/" className="hover:text-foreground">
+              Home
+            </Link>
             <Link href="/login" className="hover:text-foreground">
               Login
             </Link>
