@@ -48,7 +48,7 @@ export function DeactivatedScreen({
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 py-12">
       <div className="w-full max-w-md space-y-6">
         <div className="flex justify-center">
-          <BrandLogo href="/" />
+          <BrandLogo href="/login" />
         </div>
         <Card>
           <CardHeader className="space-y-2 text-center">

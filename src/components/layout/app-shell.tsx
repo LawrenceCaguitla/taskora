@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CheckSquare,
-  ExternalLink,
   History,
   LayoutDashboard,
   LogOut,
@@ -104,14 +103,6 @@ function SidebarContent({
       </nav>
       <Separator />
       <div className="space-y-1 p-3">
-        <Link
-          href="/"
-          onClick={onNavigate}
-          className="flex items-center gap-3 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Landing Page</span>
-        </Link>
         {user.signedIn ? (
           <button
             type="button"
